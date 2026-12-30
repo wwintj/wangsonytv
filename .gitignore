@@ -1,0 +1,13 @@
+# Only what is listed here is ever published: no installers, signing key, TV backups or logos.
+/*
+!/.gitignore
+!/README.md
+!/AndroidManifest.xml
+!/src/
+!/res/
+!/docs/
+!/build.sh
+!/install.sh
+!/restore.sh
+!/get-icons.sh
+.DS_Store
