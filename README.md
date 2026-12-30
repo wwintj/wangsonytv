@@ -83,7 +83,7 @@ bash install-app.sh 电视IP 下载的文件
 
 ## 手机投屏
 
-安卓手机可以直接投，iPhone 要多一步。看[手机投屏说明](docs/投屏.md)。
+安卓手机可以直接投，iPhone 要多一步。看[手机投屏说明](docs/casting.md)。
 
 ## 常见问题
 
