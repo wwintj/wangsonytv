@@ -57,10 +57,10 @@ final class Hero extends FrameLayout {
     private static final String YOUTUBE = "com.google.android.youtube.tv", APPLE = "com.apple.atve.androidtv.appletv";
     /** App package -> studios whose films suit it. An empty pattern matches everything. */
     private static final Map<String, Pattern> STUDIOS = new LinkedHashMap<>();
-    /** App package -> its official YouTube channel; the YouTube app itself gets a film trailer channel. */
+    /** App package -> its official YouTube channel; the YouTube app itself gets {@link #POPULAR}. */
     private static final Map<String, String> CHANNELS = new HashMap<>();
     static {
-        String[][] m = {{YOUTUBE, "", "UCi8e0iOVk1fEOogdfu4YgfA"}, {APPLE, "", "UC1Myj674wRVXB9I4c6Hm5zA"},
+        String[][] m = {{APPLE, "", "UC1Myj674wRVXB9I4c6Hm5zA"},
                 {"com.wbd.stream", "warner|new line|\\bhbo\\b", "UCx-KWLTKlB83hDI6UKECtJQ"},
                 {"com.disney.disneyplus", "disney|marvel|lucasfilm|pixar", "UCIrgJInjLS2BhlHOMDW7v0g"},
                 {"com.hulu.livingroomplus", "20th century|twentieth|searchlight|\\bneon\\b", "UCE5mQnNl8Q4H2qcv4ikaXeA"},
@@ -69,8 +69,19 @@ final class Hero extends FrameLayout {
             STUDIOS.put(x[0], Pattern.compile(x[1], Pattern.CASE_INSENSITIVE));
             CHANNELS.put(x[0], x[2]);
         }
+        CHANNELS.put(YOUTUBE, "");
         CHANNELS.put("com.netflix.ninja", "UCWOA1ZGywLbqmigxE4Qlvuw"); // cards only: its films are not on iTunes
     }
+    /**
+     * YouTube can only hand its personal recommendations to a home screen through Google Play services, which TVs sold
+     * in mainland China lack. Its card row shows what is being watched most on these channels instead: MrBeast,
+     * Mark Rober, Veritasium, Kurzgesagt, MKBHD, Mr & Mrs Gao, Liziqi, National Geographic, BBC Earth, TED, NBA, F1.
+     */
+    private static final String[] POPULAR = {"UCX6OQ3DkcsbYNE6H8uQQuVA", "UCY1kMZp36IQSyNx_9h4mpCg",
+            "UCHnyfMqiRRG1u-2MsSQLbXA", "UCsXVk37bltHxD1rDPwtNM8Q", "UCBJycsmduvYEL83R_U4JriQ",
+            "UCMUnInmOkrWN4gof9KlhNmQ", "UCoC47do520os_4DBMEFGg4A", "UCpVm7bg6pXKo1Pr6k5kxG9A",
+            "UCwmZiChSryoWQCZMIQezgTg", "UCAuUUnT6oDeKwE6v1NGQxug", "UCWJ2lWNubArHWmf3FIHbfcQ",
+            "UCB_qr75-ydFVKSF9Dmo6izg"};
     /** iTunes charts: overall first, then action, comedy, drama, family, sci-fi, thriller, horror. */
     private static final String[] CHARTS = {"", "4401", "4404", "4406", "4410", "4413", "4416", "4408"};
 
@@ -564,18 +575,10 @@ final class Hero extends FrameLayout {
         Log.i("TvHero", pkg + (r.published ? " publishes " + r.cards.size() + " " + r.heading : " publishes nothing"));
         String ch = CHANNELS.get(pkg);
         if (r.cards.isEmpty() && ch != null) {
-            r.heading = pkg.equals(YOUTUBE) ? "最新预告" : "官方精选";
+            r.heading = pkg.equals(YOUTUBE) ? "热门视频" : "官方精选";
             try {
-                // "UULF" is the channel's full-length uploads, without Shorts.
-                String xml = new String(get("https://www.youtube.com/feeds/videos.xml?playlist_id=UULF" + ch.substring(2)), "UTF-8");
-                Matcher m = Pattern.compile("<yt:videoId>([\\w-]{11})</yt:videoId>.*?<title>(.*?)</title>", Pattern.DOTALL).matcher(xml);
-                while (m.find() && r.cards.size() < MAX_CARDS) {
-                    Card c = new Card();
-                    c.title = Html.fromHtml(m.group(2), 0).toString();
-                    c.image = "https://i.ytimg.com/vi/" + m.group(1) + "/maxresdefault.jpg";
-                    c.open = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + m.group(1))).setPackage(YOUTUBE);
-                    r.cards.add(c);
-                }
+                if (pkg.equals(YOUTUBE)) popular(r.cards);
+                else for (Video v : videos(ch)) if (r.cards.size() < MAX_CARDS) r.cards.add(v.card);
             } catch (IOException e) {
                 Log.w("TvHero", "videos for " + pkg + ": " + e);
                 Row old = rowCache.get(pkg);
@@ -584,6 +587,53 @@ final class Hero extends FrameLayout {
         }
         rowCache.put(pkg, r);
         return r;
+    }
+
+    private static final class Video {
+        Card card;
+        double pace; // views a day since it came out
+    }
+
+    /** A channel's latest full-length videos, newest first, from its public feed. */
+    private static List<Video> videos(String channel) throws IOException {
+        // "UULF" is the channel's full-length uploads, without Shorts.
+        String xml = new String(get("https://www.youtube.com/feeds/videos.xml?playlist_id=UULF" + channel.substring(2)), "UTF-8");
+        Matcher m = Pattern.compile("<yt:videoId>([\\w-]{11})</yt:videoId>.*?<title>(.*?)</title>.*?<published>([^<]+)</published>"
+                + "(?:(?!</entry>).)*?(?:views=\"(\\d+)\"|</entry>)", Pattern.DOTALL).matcher(xml);
+        List<Video> out = new ArrayList<>();
+        while (m.find()) {
+            Video v = new Video();
+            v.card = new Card();
+            v.card.title = Html.fromHtml(m.group(2), 0).toString();
+            v.card.image = "https://i.ytimg.com/vi/" + m.group(1) + "/maxresdefault.jpg";
+            v.card.open = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + m.group(1))).setPackage(YOUTUBE);
+            double days = (System.currentTimeMillis() - java.time.OffsetDateTime.parse(m.group(3)).toInstant().toEpochMilli()) / 86400e3;
+            // Anything older than two months is no longer news, however often it was watched.
+            v.pace = m.group(4) == null || days > 60 ? 0 : Long.parseLong(m.group(4)) / Math.max(1, days);
+            out.add(v);
+        }
+        return out;
+    }
+
+    /** The video gaining views fastest on each popular channel, the fastest first. */
+    private static void popular(List<Card> cards) throws IOException {
+        ExecutorService four = Executors.newFixedThreadPool(4);
+        List<Future<List<Video>>> feeds = new ArrayList<>();
+        for (String c : POPULAR) feeds.add(four.submit(() -> videos(c)));
+        four.shutdown();
+        List<Video> best = new ArrayList<>();
+        for (Future<List<Video>> f : feeds) {
+            try {
+                Video top = null;
+                for (Video v : f.get()) if (v.pace > 0 && (top == null || v.pace > top.pace)) top = v;
+                if (top != null) best.add(top);
+            } catch (ExecutionException | InterruptedException e) {
+                Log.w("TvHero", "popular videos: " + e); // the other channels still count
+            }
+        }
+        if (best.isEmpty()) throw new IOException("no channel could be read");
+        best.sort((a, b) -> Double.compare(b.pace, a.pace));
+        for (Video v : best) if (cards.size() < MAX_CARDS) cards.add(v.card);
     }
 
     /** A published link may only open the app that published it. */
@@ -605,8 +655,6 @@ final class Hero extends FrameLayout {
         List<Clip> old = clipCache.get(pkg);
         if (old != null && !old.isEmpty()) return old;
         List<Clip> out = new ArrayList<>(), all = films();
-        // The overall chart comes first, so its head is what is popular right now.
-        if (pkg.equals(YOUTUBE)) all = all.subList(0, Math.min(40, all.size()));
         for (Clip c : all) if (STUDIOS.get(pkg).matcher(c.studio).find()) out.add(c);
         // Apple's list keeps chart order; the others lead with the newest films.
         if (!pkg.equals(APPLE)) out.sort((a, b) -> b.date.compareTo(a.date));

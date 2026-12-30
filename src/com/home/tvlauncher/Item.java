@@ -5,7 +5,7 @@ import android.graphics.Bitmap;
 
 /** One tile: an installed app, or a built-in entry whose key starts with "@". */
 final class Item {
-    static final String SETTINGS = "@settings", INPUTS = "@inputs", PREFS = "@prefs";
+    static final String SETTINGS = "@settings", INPUTS = "@inputs", PREFS = "@prefs", MIRROR = "@mirror";
 
     final String key, label;
     final ComponentName component; // null for built-ins

@@ -16,3 +16,8 @@ done <<'L'
 1446075923 com.disney.disneyplus
 376510438 com.hulu.livingroomplus
 L
+
+# 乐播投屏没有 Apple TV 版，取手机版的方形图标。
+art=$(curl -fsS -m 20 "https://itunes.apple.com/lookup?id=1116038378&country=cn" \
+  | grep -oE '"artworkUrl512": *"[^"]+"' | head -1 | sed -E 's/.*"(https[^"]+)"/\1/') || art=
+[ -z "$art" ] || { curl -fsS -m 30 -o assets/icons/com.hpplay.happyplay.aw.icon.png "${art%/*}/512x512bb.png" && echo com.hpplay.happyplay.aw; }

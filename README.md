@@ -1,70 +1,112 @@
 # wangsonytv
 
-把索尼电视的桌面换成 Apple TV 的样子。不用 root，原来的桌面一直留着，一条命令就能换回去。
+把索尼电视的桌面换成 Apple TV 的样子。**免费、没有广告、不用 root，一条命令就能换回原来的桌面。**
 
 ![主页](docs/home.jpg)
 
-| 全部应用 | 长按图标 |
-|---|---|
-| ![全部应用](docs/apps.jpg) | ![长按菜单](docs/menu.jpg) |
+![全部应用](docs/apps.jpg)
 
-**有什么：**
+> 只在国行 **索尼 XR-75X91L（安卓 10）** 上测试过，其他安卓电视没有验证。
 
-- 玻璃底栏放六个常用应用，选中时放大发光
-- 移到哪个应用，上方就出现它的内容卡片，部分应用会自动播放预告片
-- 按“上”进入卡片，按确定直接打开
-- 图标、文字和卡片用真 4K 画（多数电视的系统界面只有 1080p）
-- 没有广告，没有账号，不收集数据
+## 三步装好（Mac）
 
-> 只在国行 **索尼 XR-75X91L（安卓 10）** 上测试过。其他安卓电视可能能用，但没有验证。
+不会写代码也能装，照着复制就行。用 Windows 的看[这里](#用-windows)。
 
-## 三步装好
+### 1. 打开电视的调试
 
-### 1. 电视上打开调试
-
-1. 设置 → 系统 → 关于，在“版本号”上连按 7 次确定键，直到提示已进入开发者模式
+1. 设置 → 系统 → 关于，在“版本号”上连按 7 次确定键
 2. 设置 → 系统 → 开发者选项，打开 **USB 调试**
-3. 在网络设置里记下电视的 IP 地址
+3. 在网络设置里记下电视的 **IP 地址**，类似 `192.168.1.20`
 
-不同型号的菜单名字会有些不同。
+不同型号的菜单名字会有点不一样。电脑和电视要连同一个网络。
 
-### 2. 电脑上准备
+### 2. 准备电脑
 
-电脑和电视要在同一个网络里。Mac 用 [Homebrew](https://brew.sh) 装 adb：
+1. 点[下载这个项目](https://github.com/wwintj/wangsonytv/archive/refs/heads/main.zip)，双击解压
+2. 打开“终端”，装连接电视用的小工具（没有 brew 的话，先到 [brew.sh](https://brew.sh/zh-cn/) 按首页说明装好）：
 
 ```bash
 brew install android-platform-tools
 ```
 
-下载这个项目：
-
-```bash
-git clone https://github.com/wwintj/wangsonytv.git && cd wangsonytv
-```
-
-再从 [Releases](https://github.com/wwintj/wangsonytv/releases/latest) 下载 `tv-home.apk`，放进这个文件夹。
-
 ### 3. 安装
 
-把 `电视IP` 换成你记下的地址。电视上会弹出授权框，选“允许”，如果脚本提示连不上就再运行一次。
+在终端里输入 `cd` 和一个空格，把解压出来的文件夹拖进去，按回车。再运行下面这条，`电视IP` 换成你记下的地址：
 
 ```bash
-./install.sh 电视IP
+bash install.sh 电视IP
 ```
 
-脚本会先把原桌面和系统设置备份到 `backup/`，再安装并设为默认桌面。
+电视上弹出授权框时选“允许”。如果提示连不上，再运行一次就好。
 
-<details>
-<summary>用 Windows，或者想自己一条条执行</summary>
+它会自动下载桌面、备份原来的桌面，再换成新的。**装完建议把电视的 USB 调试关掉。**
 
-先查出原来的桌面，**把输出的最后一行记下来**，恢复时要用：
+## 换回原来的桌面
+
+```bash
+bash restore.sh 电视IP
+```
+
+## 怎么用
+
+| 遥控器 | 作用 |
+|---|---|
+| 左右 | 选应用，上方内容跟着变 |
+| 上 | 进入上方的卡片，按确定打开 |
+| 下 | 看全部应用 |
+| 长按确定 | 移动、隐藏、卸载应用 |
+| 主页键 | 回到第一个图标 |
+
+紫色的“桌面选项”里可以换壁纸、选**天气城市**、开关预告片和声音。如果进出应用时电视闪屏，把“画面清晰度”改成“普通”。
+
+## 装 Netflix、YouTube 这些应用
+
+国行电视没有谷歌商店，可以自己下载安装包再装进去。安装包的版权属于各家公司，**这里不提供下载**，但下面这些版本在我的电视上都能用：
+
+| 应用 | 版本 | 到哪里找 | 搜这个名字最准 |
+|---|---|---|---|
+| Netflix | 8.3.11（build 12041） | [APKMirror](https://www.apkmirror.com) | `com.netflix.ninja` |
+| Disney+ | 26.23.1 | [APKMirror](https://www.apkmirror.com) | `com.disney.disneyplus` |
+| Apple TV | 15.0.0 | [APKMirror](https://www.apkmirror.com) | `com.apple.atve.androidtv.appletv` |
+| YouTube | 8.07.302 | [APKPure](https://apkpure.com) | `com.google.android.youtube.tv` |
+| HBO Max | 22.2.0.77 | [APKPure](https://apkpure.com) | `com.wbd.stream` |
+| Prime Video | 6.24.15 | [APKPure](https://apkpure.com) | `com.amazon.amazonvideo.livingroom` |
+| Hulu | 3.10.33 | [APKPure](https://apkpure.com) | `com.hulu.livingroomplus` |
+
+要选**电视版**（Android TV），别下成手机版。下载好以后，一条命令装进电视，`.apk`、`.xapk`、`.apkm` 都可以：
+
+```bash
+bash install-app.sh 电视IP 下载的文件
+```
+
+它会先核对文件是不是和我用的完全一样，不一样会提醒你。看片要用自己的账号，网络也要能访问这些服务。
+
+## 手机投屏
+
+安卓手机可以直接投，iPhone 要多一步。看[手机投屏说明](docs/投屏.md)。
+
+## 常见问题
+
+**会不会把电视弄坏？** 它只是一个普通应用，不改系统文件，原来的桌面一直都在。不过改动电视总有风险，请自己判断。
+
+**图标为什么和截图不一样？** 截图用了高清图标，版权属于各家公司，所以下载版里没有，用的是应用自带的图标，会稍有不同。想要一样的效果，看下面的“自己编译”。
+
+**上方没有内容？** 只有底栏的六个应用有。卡片和预告片来自 YouTube 和 Apple，电视的网络要能访问它们。Netflix、HBO Max、Disney+ 没有公开“继续观看”，所以显示的是它们官方 YouTube 频道的视频。
+
+**会收集我的信息吗？** 不会，没有账号，也没有统计。它只联网取天气（Open-Meteo）、影片内容（YouTube、Apple）。
+
+## 用 Windows
+
+下面的命令我没有在 Windows 上试过。先下载 [adb](https://developer.android.com/tools/releases/platform-tools?hl=zh-cn) 和 [tv-home.apk](https://github.com/wwintj/wangsonytv/releases/latest/download/tv-home.apk)，放在同一个文件夹，在那里打开命令行。
+
+先连上电视，查出原来的桌面。**最后一行要记下来**，换回去时用：
 
 ```
 adb connect 电视IP:5555
 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
 ```
 
-安装并设为默认：
+安装：
 
 ```
 adb install -r tv-home.apk
@@ -72,90 +114,40 @@ adb shell pm grant com.home.tvlauncher android.permission.READ_TV_LISTINGS
 adb shell cmd package set-home-activity com.home.tvlauncher/.HomeActivity
 ```
 
-恢复原桌面：
+换回去：
 
 ```
 adb shell cmd package set-home-activity 刚才记下的那一行
 adb uninstall com.home.tvlauncher
 ```
 
-</details>
+<details>
+<summary><b>自己编译（给会写代码的人）</b></summary>
 
-## 换回原来的桌面
-
-```bash
-./restore.sh 电视IP
-```
-
-只想先换回去、不卸载新桌面：
+需要 JDK 17，以及 Android SDK 的 platform 34 和 build-tools 34.0.0。纯 Java，没有 Gradle，也没有第三方库。
 
 ```bash
-KEEP=1 ./restore.sh 电视IP
+bash get-icons.sh   # 可选：下载高清图标，只供自己使用
+bash build.sh
+bash install.sh 电视IP
 ```
 
-装好以后不再需要调试，建议在电视上把 USB 调试关掉。
+第一次编译会生成 `signing.keystore`，请留好，以后更新要用同一个。如果电视上装的是下载版，要先运行 `restore.sh` 卸载。
 
-## 怎么用
-
-| 按键 | 作用 |
-|---|---|
-| 左右 | 选应用，上方内容跟着变 |
-| 上 | 从底栏进入卡片 |
-| 下 | 看全部应用 |
-| 长按确定 | 移动位置、隐藏、卸载 |
-| 主页键 | 回到第一个图标 |
-
-壁纸、预告片开关、声音和 4K 都在“桌面选项”（紫色图标）里。如果进出应用时电视闪屏，把“画面清晰度”改成“普通”。
-
-## 装 YouTube、Netflix 这些应用
-
-这里**不提供**第三方应用的安装包，版权属于各家公司，请自己从正规渠道获取，并用自己的账号登录。
-
-国行电视没有谷歌商店。如果你另有一台装了这些应用的谷歌电视或电视棒，可以从自己的设备上复制。以 Netflix 为例，先看它由哪几个文件组成：
-
-```bash
-adb -s 电视棒地址 shell pm path com.netflix.ninja
-```
-
-把列出的每个文件用 `adb -s 电视棒地址 pull 文件路径` 取下来，再一起装到电视上：
-
-```bash
-adb -s 电视IP:5555 install-multiple *.apk
-```
-
-- 应用要求的安卓版本不能高于你的电视。我这台是安卓 10，电视棒上的 Netflix 可以装，有些应用就不行，要另找支持安卓 10 的版本。
-- 不管从哪里拿到安装包，装之前先核对签名，确认没被改过：`apksigner verify --print-certs 文件.apk`
-
-## 自己编译
-
-截图里的版本带有这些高清图标。需要 JDK 17，以及 Android SDK 的 platform 34 和 build-tools 34.0.0。没有用 Gradle，也没有第三方库。
-
-```bash
-./get-icons.sh
-```
-
-```bash
-./build.sh
-```
-
-第一条可以不运行。它会下载几个应用的高清图标，只供你自己使用；不运行就用应用自带的图标，Releases 里的版本也是这样。
-
-第一次编译会生成 `signing.keystore`，请留好，以后更新要用同一个。如果电视上已经装了 Releases 版，要先运行 `./restore.sh` 卸载，才能装自己编译的版本。
+城市列表里没有你住的地方，可以把“名字 纬度 经度”写成一行，存为 `place.txt`，放到电视的 `/sdcard/Android/data/com.home.tvlauncher/files/`。
 
 | 文件 | 内容 |
 |---|---|
 | `HomeActivity.java` | 主界面、按键、菜单 |
 | `Hero.java` | 上方卡片和预告片 |
+| `Weather.java` `Sky.java` | 天气和天气图标 |
+| `Art.java` `Emblem.java` | 应用图标 |
 | `Crisp.java` | 4K 绘制 |
-| `Squircle.java` `Glass.java` | 连续圆角、玻璃效果 |
+| `Squircle.java` `Glass.java` | 圆角、玻璃效果 |
 | `Shelf.java` | 读取应用公开的推荐内容 |
 
-## 已知限制
+</details>
 
-- “继续观看”只有应用自己向安卓公开时才会出现，Netflix、HBO Max、Disney+ 目前都没有公开。这时显示的是它们官方 YouTube 频道的视频，点开会进 YouTube。
-- 只有底栏的六个应用有上方内容。
-- 预告片来自 Apple 的公开榜单，是标清，和选中的应用不一定完全对应。卡片和预告片需要能访问 YouTube 和 Apple 的网络。
+---
 
-## 说明
-
-个人兴趣项目，和 Apple、Sony 以及文中提到的公司都没有关系，相关名称和标志归各自所有。改动电视有风险，请自行判断。
+个人兴趣项目，和 Apple、Sony 以及文中提到的公司都没有关系，相关名称和标志归各自所有。

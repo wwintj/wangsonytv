@@ -7,7 +7,12 @@ cd "$(dirname "$0")"
 ADB="$(command -v adb || echo "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb")"
 T="$1:5555"; APK="${2:-}"; NEW=com.home.tvlauncher
 if [ -z "$APK" ]; then for f in build/tv-home.apk tv-home.apk; do [ -f "$f" ] && APK="$f" && break; done; fi
-[ -f "$APK" ] || { echo "找不到 tv-home.apk：请从 Releases 下载到这个文件夹，或先运行 ./build.sh"; exit 1; }
+if [ -z "$APK" ]; then
+  echo "正在下载 tv-home.apk ..."
+  curl -fL -o tv-home.part https://github.com/wwintj/wangsonytv/releases/latest/download/tv-home.apk && mv tv-home.part tv-home.apk && APK=tv-home.apk ||
+    { echo "下载失败：请打开 https://github.com/wwintj/wangsonytv/releases/latest 手动下载 tv-home.apk，放进这个文件夹再运行"; exit 1; }
+fi
+[ -f "$APK" ] || { echo "找不到 $APK"; exit 1; }
 "$ADB" connect "$T"
 [ "$("$ADB" -s "$T" get-state 2>/dev/null)" = device ] || { echo "连不上电视：请打开 USB/网络调试，并在电视上点“允许”"; exit 1; }
 sh() { "$ADB" -s "$T" shell "$@" </dev/null | tr -d '\r'; }
@@ -28,6 +33,9 @@ case "$old" in
   *) echo "认不出原来的桌面：$old"; exit 1;;
 esac
 
+# 更新时先离开桌面，让正在播放的预告片停下来。播放中被强行结束，电视会一直占着解码器，
+# 其他应用（比如 Netflix）就放不了片子，要重启电视才恢复。
+sh am start -a android.settings.SETTINGS >/dev/null; sleep 3
 "$ADB" -s "$T" install -r "$APK"
 sh pm grant $NEW android.permission.READ_TV_LISTINGS || true   # 读取各应用公开的推荐内容
 sh cmd package set-home-activity $NEW/.HomeActivity

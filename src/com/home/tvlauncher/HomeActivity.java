@@ -17,6 +17,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
 import android.view.*;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.*;
@@ -37,7 +38,8 @@ public class HomeActivity extends Activity {
     private final Map<String, TileView> tiles = new HashMap<>();
     private SharedPreferences prefs;
     private Wallpaper wallpaper;
-    private View scrim, clockBox;
+    private View scrim;
+    private TextClock clockBox;
     private Hero hero;
     private boolean safe, uhd;
     private FrameLayout root;
@@ -91,7 +93,7 @@ public class HomeActivity extends Activity {
         ui.postDelayed(() -> prefs.edit().putInt("starts", 0).apply(), 15000);
         safe = starts > 3;
         hero.configure(!safe && prefs.getBoolean("preview", true), prefs.getBoolean("sound", false));
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(px(128), px(56), Gravity.TOP | Gravity.END);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, px(56), Gravity.TOP | Gravity.END);
         cp.setMargins(0, px(50), px(60), 0);
 
         column = new LinearLayout(this);
@@ -128,6 +130,8 @@ public class HomeActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        Weather.load(this);
+        weather();
         hero.resume();
     }
 
@@ -138,6 +142,7 @@ public class HomeActivity extends Activity {
             if (v != null) v.requestFocus();
         }
         hero.pause();
+        ui.removeCallbacks(weather);
         super.onPause();
     }
 
@@ -174,12 +179,27 @@ public class HomeActivity extends Activity {
                     new Item(Item.INPUTS, "信号源", null, true),
                     new Item(Item.SETTINGS, "设置", null, true),
                     new Item(Item.PREFS, "桌面选项", null, true)}) found.put(it.key, it);
-            ui.post(() -> { if (id == loadId) show(found); });
+            if (MIRROR.resolveActivity(getPackageManager()) != null)
+                found.put(Item.MIRROR, new Item(Item.MIRROR, "屏幕镜像", null, true));
+            ui.post(() -> {
+                if (id != loadId) return;
+                show(found);
+                Set<Item> order = new LinkedHashSet<>(visible); // the dock first, as it is what is on screen
+                order.addAll(found.values());
+                paint(order, id);
+            });
+        });
+    }
+
+    /** Fills in the pictures, one after another in the background. */
+    private void paint(Collection<Item> items, int id) {
+        io.execute(() -> {
             int k = uhd ? 2 : 1;
-            for (Item it : found.values()) {
+            for (Item it : items) {
+                if (id != loadId) return;
                 try {
-                    Bitmap large = Art.make(this, it, k * TileView.grown(artW), k * TileView.grown(artH), k * 1.243f * 34 * u, true);
-                    it.art = Art.make(this, it, k * artW, k * artH, k * 34 * u, false);
+                    Bitmap large = Art.get(this, it, k * TileView.grown(artW), k * TileView.grown(artH), k * 1.243f * 34 * u, true);
+                    it.art = Art.get(this, it, k * artW, k * artH, k * 34 * u, false);
                     it.artLarge = large;
                 } catch (Throwable t) {
                     android.util.Log.w("TvHome", "No artwork for " + it.key, t);
@@ -220,6 +240,10 @@ public class HomeActivity extends Activity {
             Item it = found.get(k);
             if (it != null && rest.remove(it)) visible.add(it);
         }
+        // New since the order was saved: it belongs beside the inputs, not at the very end.
+        Item mirror = found.get(Item.MIRROR);
+        int inputs = visible.indexOf(found.get(Item.INPUTS));
+        if (inputs >= 0 && mirror != null && rest.remove(mirror)) visible.add(inputs + 1, mirror);
         rest.sort(Comparator.comparingInt(HomeActivity::rank).thenComparing(i -> i.label));
         visible.addAll(rest);
         // "桌面选项" can never be hidden: it is the only way to bring tiles back.
@@ -229,6 +253,9 @@ public class HomeActivity extends Activity {
         for (int i = 0; i < visible.size(); i++) if (visible.get(i).key.equals(focused)) at = i;
         focus(at);
     }
+
+    /** Sony's own Miracast receiver. It is on TVs sold in China too, only without an icon. */
+    private static final Intent MIRROR = new Intent("com.sony.dtv.action.INTENT_SCREEN_MIRRORING_ACTION");
 
     private static int rank(Item i) {
         if (i.component != null) {
@@ -255,7 +282,7 @@ public class HomeActivity extends Activity {
         for (TileView v : tiles.values())
             if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
         column.removeAllViews();
-        int labelH = px(50), gap = px(47), side = px(45);
+        int labelH = px(92), gap = px(47), side = px(45);
         for (int start = 0; start < visible.size(); start += COLS) {
             LinearLayout row = new LinearLayout(this);
             row.setClipChildren(false);
@@ -273,7 +300,7 @@ public class HomeActivity extends Activity {
                 dock.at(px(60), px(790));
                 row.setBackground(dock);
                 rp.topMargin = px(790);
-                rp.bottomMargin = px(36); // the next row peeks in below
+                rp.bottomMargin = px(92); // as between the other rows; the next one starts just off the screen
             } else {
                 rp.bottomMargin = px(22);
             }
@@ -387,6 +414,7 @@ public class HomeActivity extends Activity {
     private void open(Item it) {
         if (it.key.equals(Item.SETTINGS)) start(new Intent(Settings.ACTION_SETTINGS));
         else if (it.key.equals(Item.INPUTS)) inputs();
+        else if (it.key.equals(Item.MIRROR)) start(new Intent(MIRROR));
         else if (it.key.equals(Item.PREFS)) options();
         else start(new Intent(Intent.ACTION_MAIN)
                     .addCategory(it.leanback ? Intent.CATEGORY_LEANBACK_LAUNCHER : Intent.CATEGORY_LAUNCHER)
@@ -449,6 +477,8 @@ public class HomeActivity extends Activity {
 
     private void options() {
         Panel p = new Panel("桌面选项");
+        String city = city();
+        p.add("天气城市：" + (city == null ? "未选择" : city), this::cities);
         for (int i = 0; i < Wallpaper.NAMES.length; i++) {
             final int n = i;
             p.add((prefs.getInt("theme", 0) == i ? "✓ " : "") + "壁纸：" + Wallpaper.NAMES[i], () -> {
@@ -496,22 +526,85 @@ public class HomeActivity extends Activity {
 
     private static FrameLayout.LayoutParams match() { return new FrameLayout.LayoutParams(-1, -1); }
 
-    /** The time, in a small glass pill. */
-    private View clock() {
+    /** Date, weather and time, in a small glass pill. */
+    private TextClock clock() {
         TextClock t = new TextClock(this) {
             @Override protected void onDraw(Canvas c) { if (!Crisp.on) super.onDraw(c); }
+
+            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+                super.onSizeChanged(w, h, ow, oh);
+                pill.at(u * 1920 - px(60) - w, px(50)); // grows to the left
+            }
         };
-        t.setFormat12Hour("H:mm");
-        t.setFormat24Hour("H:mm");
+        t.setPadding(px(30), 0, px(30), 0);
         t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(27));
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setTextColor(0xF2FFFFFF);
         t.setGravity(Gravity.CENTER);
         t.setIncludeFontPadding(false);
         pill = new Glass(px(28), Math.max(1, px(2)), u * 1920, screenH);
-        pill.at(u * 1920 - px(60) - px(128), px(50));
         t.setBackground(pill);
         return t;
+    }
+
+    /** The place chosen for the weather; the TV's own one unless another was picked; null for none. */
+    private String city() {
+        String c = prefs.getString("city", Weather.own());
+        return c == null || c.isEmpty() ? null : c;
+    }
+
+    private void tell() {
+        // A reading more than two hours old says nothing about now.
+        boolean fresh = Math.abs(System.currentTimeMillis() - prefs.getLong("skyAt", 0)) < 2 * 3600_000;
+        SpannableStringBuilder f = new SpannableStringBuilder("yyyy年M月d日 EEE");
+        String[] w = prefs.getString("sky", "").split(" "); // see Weather.now
+        if (fresh && city() != null && w.length == 5) {
+            f.append("    ").append("\uFFFC", new Sky(Integer.parseInt(w[3]), w[4].equals("1"), px(34)), 0);
+            f.append(" '" + city() + " " + w[0] + "°C'  '最高" + w[1] + "°C 最低" + w[2] + "°C'");
+        }
+        f.append("    H:mm");
+        clockBox.setFormat12Hour(f);
+        clockBox.setFormat24Hour(f);
+    }
+
+    /** Looks up the temperature every half hour, only while the home screen is showing. */
+    private final Runnable weather = this::weather;
+
+    private void weather() {
+        ui.removeCallbacks(weather);
+        tell();
+        String city = city();
+        if (city == null) return;
+        long wait = prefs.getLong("skyAt", 0) + 30 * 60_000 - System.currentTimeMillis();
+        if (wait > 0 && wait <= 30 * 60_000) { ui.postDelayed(weather, wait); return; }
+        ui.postDelayed(weather, 5 * 60_000); // if this attempt fails
+        io.execute(() -> {
+            try {
+                int[] w = Weather.now(city);
+                String sky = w[0] + " " + w[1] + " " + w[2] + " " + w[3] + " " + w[4];
+                ui.post(() -> {
+                    if (!city.equals(city())) return;
+                    prefs.edit().putString("sky", sky).putLong("skyAt", System.currentTimeMillis()).apply();
+                    tell();
+                });
+            } catch (Exception e) {
+                android.util.Log.w("TvHome", "No temperature: " + e);
+            }
+        });
+    }
+
+    private void cities() {
+        Panel p = new Panel("天气城市");
+        String now = city();
+        for (String c : Weather.cities()) p.add((c.equals(now) ? "✓ " : "") + c, () -> {
+            prefs.edit().putString("city", c).remove("skyAt").apply();
+            weather();
+        });
+        if (now != null) p.add("不显示温度", () -> {
+            prefs.edit().putString("city", "").remove("skyAt").apply();
+            weather();
+        });
+        p.show();
     }
 
     /** ScrollView whose position is driven only by {@link #glide}. */

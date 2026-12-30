@@ -8,6 +8,7 @@
 !/docs/
 !/build.sh
 !/install.sh
+!/install-app.sh
 !/restore.sh
 !/get-icons.sh
 .DS_Store

@@ -16,7 +16,12 @@ OLD="${ACT%%/*}"
 sh() { "$ADB" -s "$T" shell "$@" </dev/null | tr -d '\r'; }
 sh pm enable "$OLD"
 sh cmd package set-home-activity "$ACT"
+# 之前停用过的系统应用（比如乐播投屏）重新打开。
+if [ -f backup/disabled-apps.txt ]; then for p in $(sort -u backup/disabled-apps.txt); do sh pm enable "$p"; done; fi
+# 为了让路由器能屏蔽域名而关掉的“私人 DNS”，改回系统默认。
+if [ -f backup/private-dns-off ]; then sh settings delete global private_dns_mode; fi
 sh input keyevent KEYCODE_HOME
+sleep 3   # 等预告片停下、解码器释放，再卸载
 now=$(sh cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1)
 echo "当前默认桌面：$now"
 case "$now" in "$OLD"/*) ;; *) echo "没有恢复成功，新桌面先不卸载"; exit 1;; esac
