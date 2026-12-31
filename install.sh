@@ -38,6 +38,7 @@ esac
 sh am start -a android.settings.SETTINGS >/dev/null; sleep 3
 "$ADB" -s "$T" install -r "$APK"
 sh pm grant $NEW android.permission.READ_TV_LISTINGS || true   # 读取各应用公开的推荐内容
+sh appops set $NEW SYSTEM_ALERT_WINDOW allow || true   # 让桌面能在待机时回到前台，开机就是桌面
 sh cmd package set-home-activity $NEW/.HomeActivity
 sh input keyevent KEYCODE_HOME
 now=$(home); echo "当前默认桌面：$now"

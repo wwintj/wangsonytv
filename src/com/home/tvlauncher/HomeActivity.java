@@ -495,6 +495,8 @@ public class HomeActivity extends Activity {
             prefs.edit().putBoolean("sound", !loud).apply();
             hero.configure(true, !loud);
         });
+        boolean wake = prefs.getBoolean(HomeApp.WAKE_HOME, true);
+        p.add("开机回到桌面：" + (wake ? "开" : "关"), () -> prefs.edit().putBoolean(HomeApp.WAKE_HOME, !wake).apply());
         if (uhd) p.add("画面清晰度：" + (crisp != null ? "4K" : "普通"), () -> {
             sharpen(crisp == null);
             prefs.edit().putBoolean("uhd", crisp != null).apply();

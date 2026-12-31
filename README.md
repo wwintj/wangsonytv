@@ -57,7 +57,11 @@ bash restore.sh 电视IP
 | 长按确定 | 移动、隐藏、卸载应用 |
 | 主页键 | 回到第一个图标 |
 
-紫色的“桌面选项”里可以换壁纸、选**天气城市**、开关预告片和声音。如果进出应用时电视闪屏，把“画面清晰度”改成“普通”。
+紫色的“桌面选项”里可以换壁纸、选**天气城市**、开关预告片和声音。
+
+按电源键关机，下次打开就是桌面。想接着显示关机前的应用，把“开机回到桌面”关掉。
+
+如果进出应用时电视闪屏，把“画面清晰度”改成“普通”。
 
 ## 装 Netflix、YouTube 这些应用
 
@@ -93,6 +97,8 @@ bash install-app.sh 电视IP 下载的文件
 
 **上方没有内容？** 只有底栏的六个应用有。卡片和预告片来自 YouTube 和 Apple，电视的网络要能访问它们。Netflix、HBO Max、Disney+ 没有公开“继续观看”，所以显示的是它们官方 YouTube 频道的视频。
 
+**为什么要“显示在其他应用上层”权限？** 安卓 10 要有它，桌面才能在关机时回到前台。它不会在别的应用上面显示任何东西。不给也能用，只是开机会停在关机前的应用。
+
 **会收集我的信息吗？** 不会，没有账号，也没有统计。它只联网取天气（Open-Meteo）、影片内容（YouTube、Apple）。
 
 ## 用 Windows
@@ -111,6 +117,7 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 ```
 adb install -r tv-home.apk
 adb shell pm grant com.home.tvlauncher android.permission.READ_TV_LISTINGS
+adb shell appops set com.home.tvlauncher SYSTEM_ALERT_WINDOW allow
 adb shell cmd package set-home-activity com.home.tvlauncher/.HomeActivity
 ```
 
@@ -139,6 +146,7 @@ bash install.sh 电视IP
 | 文件 | 内容 |
 |---|---|
 | `HomeActivity.java` | 主界面、按键、菜单 |
+| `HomeApp.java` | 待机时回到桌面 |
 | `Hero.java` | 上方卡片和预告片 |
 | `Weather.java` `Sky.java` | 天气和天气图标 |
 | `Art.java` `Emblem.java` | 应用图标 |
