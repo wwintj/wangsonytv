@@ -50,6 +50,7 @@ final class Crisp extends SurfaceView implements SurfaceHolder.Callback, ViewTre
     private final ExecutorService painter = Executors.newSingleThreadExecutor();
     private final AtomicReference<RenderNode> next = new AtomicReference<>();
     private final Object gate = new Object(); // the surface may not go away in the middle of a frame
+    private HardwareRenderer pen; // guarded by the gate
     private Bitmap shadow;
     private volatile boolean ready;
     private volatile int failures;
@@ -90,7 +91,12 @@ final class Crisp extends SurfaceView implements SurfaceHolder.Callback, ViewTre
     @Override public void surfaceDestroyed(SurfaceHolder h) {
         ready = false;
         next.set(null);
-        synchronized (gate) { }
+        // Android takes the surface back after this. A frame still being drawn on it then would take the whole app down,
+        // and with it its place as the default home screen; so each frame is waited for, and this waits for the last one.
+        synchronized (gate) {
+            if (pen != null) pen.destroy();
+            pen = null;
+        }
         use(false);
     }
 
@@ -120,6 +126,7 @@ final class Crisp extends SurfaceView implements SurfaceHolder.Callback, ViewTre
         n.setPosition(0, 0, 3840, 2160);
         RecordingCanvas c = n.beginRecording();
         try {
+            c.drawColor(0, PorterDuff.Mode.CLEAR);
             c.scale(3840f / root.getWidth(), 2160f / root.getHeight());
             walk(c, root);
         } finally {
@@ -134,18 +141,22 @@ final class Crisp extends SurfaceView implements SurfaceHolder.Callback, ViewTre
             RenderNode n = next.getAndSet(null); // the newest frame; any it overtook is skipped
             if (n == null || !ready) return;
             try {
-                Surface s = getHolder().getSurface();
-                Canvas c = s.lockHardwareCanvas();
-                try {
-                    c.drawColor(0, PorterDuff.Mode.CLEAR);
-                    ((RecordingCanvas) c).drawRenderNode(n);
-                } finally {
-                    s.unlockCanvasAndPost(c);
+                if (pen == null) {
+                    pen = new HardwareRenderer();
+                    pen.setName("crisp");
+                    pen.setOpaque(false);
+                    pen.setSurface(getHolder().getSurface());
                 }
+                pen.setContentRoot(n);
+                int how = pen.createRenderRequest().setVsyncTime(System.nanoTime()).setWaitForPresent(true).syncAndDraw();
+                if ((how & (HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND | HardwareRenderer.SYNC_CONTEXT_IS_STOPPED)) != 0)
+                    throw new IllegalStateException("no surface " + how);
                 failures = 0;
                 if (!on) post(() -> { if (ready) use(true); });
             } catch (RuntimeException e) {
                 Log.w("TvHome", "4K drawing failed", e);
+                if (pen != null) pen.destroy();
+                pen = null;
                 if (++failures > 2) post(() -> use(false)); // back to ordinary drawing
             }
         }
@@ -154,15 +165,16 @@ final class Crisp extends SurfaceView implements SurfaceHolder.Callback, ViewTre
     /** A picture card: shadow when selected, grey until the picture is there. */
     private void card(Canvas c, Squircle.Frame f, int w, int h) {
         int m = Math.round(w * 0.05f);
-        if (f.getTranslationZ() > 0) {
-            if (shadow == null) shadow = Squircle.halo(w / 4, h / 4, w * 0.048f / 4, m / 4, 0x99000000);
-            fill.setAlpha(Math.min(255, Math.round(255 * fade * f.getTranslationZ() / (w * 0.024f))));
-            c.drawBitmap(shadow, null, new RectF(-m, -m + m / 3f, w + m, h + m + m / 3f), fill);
-        }
         ImageView pic = f.getChildCount() > 0 && f.getChildAt(0) instanceof ImageView ? (ImageView) f.getChildAt(0) : null;
         Drawable d = pic == null ? null : pic.getDrawable();
         float a = d instanceof BitmapDrawable ? pic.getAlpha() : 0;
-        if (a < 1) {
+        float cover = f.video ? a : 1; // as the picture gives way to the film underneath, so must the rest
+        if (f.getTranslationZ() > 0) {
+            if (shadow == null) shadow = Squircle.halo(w / 4, h / 4, w * 0.048f / 4, m / 4, 0x99000000);
+            fill.setAlpha(Math.min(255, Math.round(255 * fade * cover * f.getTranslationZ() / (w * 0.024f))));
+            c.drawBitmap(shadow, null, new RectF(-m, -m + m / 3f, w + m, h + m + m / 3f), fill);
+        }
+        if (a < 1 && !f.video) {
             fill.setColor(Squircle.EMPTY);
             fill.setAlpha(Math.round(fade * Color.alpha(Squircle.EMPTY)));
             c.drawPath(f.shape(), fill);
@@ -220,8 +232,9 @@ final class Crisp extends SurfaceView implements SurfaceHolder.Callback, ViewTre
             }
         } else if (v instanceof Squircle.Frame) {
             Squircle.Frame f = (Squircle.Frame) v;
+            if (c == null) look = look * 31 + (f.video ? 1 : 0);
             if (c == null || !c.quickReject(-60, -60, w + 60, h + 60, Canvas.EdgeType.AA)) {
-                if (f.video || c == null) children(c, f);
+                if (c == null || f.video && !(f.getChildAt(0) instanceof ImageView)) children(c, f);
                 else card(c, f, w, h);
             }
         } else if (v instanceof ViewGroup) children(c, (ViewGroup) v);

@@ -1,0 +1,11 @@
+-dontobfuscate
+-dontwarn **
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.home.tvlauncher.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.dynamite.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_text_bundled_common.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keepclasseswithmembers class * { native <methods>; }
+-keep class com.google.android.libraries.** { *; }
+-keepclassmembers class * extends com.google.android.gms.internal.mlkit_vision_text_bundled_common.zbuf { <fields>; }

@@ -71,8 +71,8 @@ final class Art {
 
     /** Hands a picture to the graphics chip now, in the background, rather than in the middle of an animation. */
     static Bitmap ready(Bitmap b) {
-        Bitmap h = b.copy(Bitmap.Config.HARDWARE, false);
-        return h != null ? h : b;
+        b.prepareToDraw(); // a copy in graphics memory would do too, but Android aborts the app if the chip is slow to take it
+        return b;
     }
 
     /** The app's own tvOS icon, bundled at 960 x 576; the banners inside Android apps are only 320 x 180. */

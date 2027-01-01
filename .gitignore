@@ -11,4 +11,6 @@
 !/install-app.sh
 !/restore.sh
 !/get-icons.sh
+!/get-libs.sh
+!/rules.pro
 .DS_Store

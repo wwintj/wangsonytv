@@ -21,6 +21,8 @@ import android.text.SpannableStringBuilder;
 import android.view.*;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.*;
+import org.json.JSONException;
+import org.json.JSONObject;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -80,21 +82,27 @@ public class HomeActivity extends Activity {
         root.addView(scrim, match());
         hero = new Hero(this, u, new Hero.Host() {
             @Override public void open(Intent i) { start(i); }
+            @Override public void watch(Runnable open) {
+                if (Recs.on(HomeActivity.this)) HomeActivity.this.watch(true, open);
+                else open.run();
+            }
             @Override public void openApp(Item i) { HomeActivity.this.open(i); }
+            @Override public void sound(boolean on) { prefs.edit().putBoolean("sound", on).apply(); }
             @Override public void behind(Bitmap b) {
                 if (dock != null) dock.behind(b);
                 if (pill != null) pill.behind(b);
             }
         });
+        Recs.changed = hero::recorded;
         clockBox = clock();
         // A home screen must always start: after three failed starts in a row, run without previews.
         int starts = prefs.getInt("starts", 0) + 1;
         prefs.edit().putInt("starts", starts).commit();
         ui.postDelayed(() -> prefs.edit().putInt("starts", 0).apply(), 15000);
         safe = starts > 3;
-        hero.configure(!safe && prefs.getBoolean("preview", true), prefs.getBoolean("sound", false));
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, px(56), Gravity.TOP | Gravity.END);
-        cp.setMargins(0, px(50), px(60), 0);
+        hero.configure(!safe && prefs.getBoolean("preview", true), prefs.getBoolean("sound", true));
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, px(56), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        cp.topMargin = px(36);
 
         column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -110,7 +118,6 @@ public class HomeActivity extends Activity {
         root.addView(clockBox, cp);
         this.root = root;
         uhd = !safe && Crisp.supported();
-        sharpen(prefs.getBoolean("uhd", true));
         setContentView(root);
 
         IntentFilter f = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
@@ -128,11 +135,20 @@ public class HomeActivity extends Activity {
         else { root.removeView(crisp); crisp = null; }
     }
 
+    // Each time the 4K surface comes or goes the TV switches its picture mode, and when that happens several times within
+    // a few seconds its graphics chip stalls and takes this app down. So the surface comes only once the home screen has
+    // settled, and before it goes the ordinary views take over. It is a new one each time: a hidden one that is shown
+    // again leaves its old picture on the screen.
+    private final Runnable rise = () -> sharpen(prefs.getBoolean("uhd", true));
+
     @Override protected void onResume() {
         super.onResume();
+        if (waiting == null) Recs.end();
         Weather.load(this);
         weather();
         hero.resume();
+        ui.removeCallbacks(rise);
+        ui.postDelayed(rise, 900);
     }
 
     @Override protected void onPause() {
@@ -142,11 +158,14 @@ public class HomeActivity extends Activity {
             if (v != null) v.requestFocus();
         }
         hero.pause();
+        ui.removeCallbacks(rise);
+        sharpen(false); // at once: if the window stops first, the surface stays behind on the screen
         ui.removeCallbacks(weather);
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        Recs.changed = null;
         hero.close();
         unregisterReceiver(packages);
         ui.removeCallbacksAndMessages(null);
@@ -362,6 +381,10 @@ public class HomeActivity extends Activity {
                 return true;
             }
         } else if (hero.hasFocus()) {
+            if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                if (down && e.getRepeatCount() == 0) hero.toggle();
+                return true;
+            }
             boolean arrow = k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT
                     || k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN;
             if (arrow || k == KeyEvent.KEYCODE_BACK) {
@@ -416,10 +439,38 @@ public class HomeActivity extends Activity {
         else if (it.key.equals(Item.INPUTS)) inputs();
         else if (it.key.equals(Item.MIRROR)) start(new Intent(MIRROR));
         else if (it.key.equals(Item.PREFS)) options();
+        else if (!watched && it.component.getPackageName().equals(Hero.YOUTUBE) && Recs.on(this))
+            watch(false, () -> { watched = true; open(it); watched = false; });
         else start(new Intent(Intent.ACTION_MAIN)
                     .addCategory(it.leanback ? Intent.CATEGORY_LEANBACK_LAUNCHER : Intent.CATEGORY_LAUNCHER)
                     .setComponent(it.component)
                     .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+    }
+
+    private boolean watched; // the screen may already be read, or cannot be
+    private Runnable waiting; // what opens YouTube, until Android's question has been answered
+    private boolean after; // it opens a video
+
+    /** Opens YouTube and lets {@link Recs} read its home page; Android asks for permission the first time. */
+    private void watch(boolean later, Runnable open) {
+        if (Recs.token == null) try {
+            waiting = open;
+            after = later;
+            startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager.class).createScreenCaptureIntent(), 7);
+            return;
+        } catch (ActivityNotFoundException e) { // this TV has no such screen
+            waiting = null;
+        } else Recs.begin(this, later);
+        open.run();
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != 7 || waiting == null) return;
+        Runnable open = waiting;
+        waiting = null;
+        if (result == RESULT_OK && data != null) { Recs.token = data; Recs.begin(this, after); }
+        open.run();
     }
 
     private void start(Intent i) {
@@ -452,6 +503,11 @@ public class HomeActivity extends Activity {
         Item it = t.item;
         Panel p = new Panel(it.label);
         p.add("打开", () -> open(it));
+        // Sony refuses to let a home screen end other apps itself ("Invalid packageName"), so this goes to the system's page.
+        if (it.component != null) p.add("关闭应用", () -> {
+            start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + it.component.getPackageName())));
+            Toast.makeText(this, "选“强行停止”，再按“确定”", Toast.LENGTH_LONG).show();
+        });
         p.add("移动位置", () -> {
             t.requestFocus();
             moving = t;
@@ -469,7 +525,6 @@ public class HomeActivity extends Activity {
         });
         if (it.component != null) {
             Uri pkg = Uri.parse("package:" + it.component.getPackageName());
-            p.add("应用信息", () -> start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)));
             p.add("卸载", () -> start(new Intent(Intent.ACTION_DELETE, pkg)));
         }
         p.show();
@@ -486,7 +541,7 @@ public class HomeActivity extends Activity {
                 wallpaper.setTheme(n);
             });
         }
-        boolean on = prefs.getBoolean("preview", true), loud = prefs.getBoolean("sound", false);
+        boolean on = prefs.getBoolean("preview", true), loud = prefs.getBoolean("sound", true);
         p.add("预告片自动播放：" + (on ? "开" : "关"), () -> {
             prefs.edit().putBoolean("preview", !on).apply();
             hero.configure(!on, loud);
@@ -494,6 +549,15 @@ public class HomeActivity extends Activity {
         if (on) p.add("预告片声音：" + (loud ? "开" : "关"), () -> {
             prefs.edit().putBoolean("sound", !loud).apply();
             hero.configure(true, !loud);
+        });
+        boolean recs = Recs.on(this);
+        if (on) p.add("我的 YouTube 推荐：" + (recs ? "开" : "关"), () -> {
+            prefs.edit().putBoolean(Recs.ON, !recs).apply();
+            if (recs) { Recs.forget(this); hero.recorded(); return; }
+            // Android has one permission for the microphone and for the sound of other apps. Only YouTube's is recorded.
+            if (Recs.TAPES && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 8);
+            Toast.makeText(this, "请从桌面打开 YouTube，允许截取屏幕，首页上的推荐会被记下来", Toast.LENGTH_LONG).show();
         });
         boolean wake = prefs.getBoolean(HomeApp.WAKE_HOME, true);
         p.add("开机回到桌面：" + (wake ? "开" : "关"), () -> prefs.edit().putBoolean(HomeApp.WAKE_HOME, !wake).apply());
@@ -528,18 +592,18 @@ public class HomeActivity extends Activity {
 
     private static FrameLayout.LayoutParams match() { return new FrameLayout.LayoutParams(-1, -1); }
 
-    /** Date, weather and time, in a small glass pill. */
+    /** Date, weather and time, in a glass pill at the top. */
     private TextClock clock() {
         TextClock t = new TextClock(this) {
             @Override protected void onDraw(Canvas c) { if (!Crisp.on) super.onDraw(c); }
 
             @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
                 super.onSizeChanged(w, h, ow, oh);
-                pill.at(u * 1920 - px(60) - w, px(50)); // grows to the left
+                pill.at((u * 1920 - w) / 2, px(36)); // grows to both sides
             }
         };
         t.setPadding(px(30), 0, px(30), 0);
-        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(27));
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(25));
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setTextColor(0xF2FFFFFF);
         t.setGravity(Gravity.CENTER);
@@ -552,19 +616,53 @@ public class HomeActivity extends Activity {
     /** The place chosen for the weather; the TV's own one unless another was picked; null for none. */
     private String city() {
         String c = prefs.getString("city", Weather.own());
+        if (c != null && !c.isEmpty() && !Arrays.asList(Weather.cities()).contains(c)) c = Weather.own(); // place.txt was renamed
         return c == null || c.isEmpty() ? null : c;
+    }
+
+    /** Adds a piece to the line at the top, behind a divider. */
+    private SpannableStringBuilder part(SpannableStringBuilder f, String s) {
+        return f.append("\uFFFC", new Divider(Math.max(1, px(2))), 0).append(s);
+    }
+
+    /** Today in the Chinese calendar, such as 丙午年冬月廿四. */
+    private static String lunar() {
+        android.icu.util.ChineseCalendar c = new android.icu.util.ChineseCalendar();
+        int day = c.get(android.icu.util.Calendar.DAY_OF_MONTH);
+        String[] tens = {"初", "十", "廿"};
+        String d = day == 10 ? "初十" : day == 20 ? "二十" : day == 30 ? "三十"
+                : tens[day / 10] + "一二三四五六七八九".charAt(day % 10 - 1);
+        int year = c.get(android.icu.util.Calendar.YEAR) - 1; // within the cycle of sixty
+        return "甲乙丙丁戊己庚辛壬癸".charAt(year % 10) + "" + "子丑寅卯辰巳午未申酉戌亥".charAt(year % 12) + "年"
+                + (c.get(android.icu.util.ChineseCalendar.IS_LEAP_MONTH) == 1 ? "闰" : "")
+                + "正二三四五六七八九十冬腊".charAt(c.get(android.icu.util.Calendar.MONTH)) + "月" + d;
     }
 
     private void tell() {
         // A reading more than two hours old says nothing about now.
         boolean fresh = Math.abs(System.currentTimeMillis() - prefs.getLong("skyAt", 0)) < 2 * 3600_000;
         SpannableStringBuilder f = new SpannableStringBuilder("yyyy年M月d日 EEE");
-        String[] w = prefs.getString("sky", "").split(" "); // see Weather.now
-        if (fresh && city() != null && w.length == 5) {
-            f.append("    ").append("\uFFFC", new Sky(Integer.parseInt(w[3]), w[4].equals("1"), px(34)), 0);
-            f.append(" '" + city() + " " + w[0] + "°C'  '最高" + w[1] + "°C 最低" + w[2] + "°C'");
+        part(f, "'" + lunar() + "'");
+        String china = TimeZone.getDefault().hasSameRules(TimeZone.getTimeZone("Asia/Shanghai")) ? "'北京时间 '" : "";
+        if (fresh && city() != null) try {
+            JSONObject w = new JSONObject(prefs.getString("outside", "{}")); // see Weather.now
+            int code = w.getInt("code");
+            part(f, "").append("\uFFFC", new Sky(code, w.getInt("day") == 1, px(32)), 0);
+            f.append(" '" + Weather.sky(code) + " " + w.getInt("now") + "°C'");
+            part(f, "'最高" + w.getInt("high") + "°C 最低" + w.getInt("low") + "°C'");
+            int feels = f.length();
+            part(f, "'体感" + w.getInt("feels") + "°C'");
+            int rest = f.length();
+            part(f, "'湿度" + w.getInt("humidity") + "%'");
+            part(f, "'" + w.getString("wind") + "'");
+            if (w.has("air")) for (String s : w.getString("air").split("  ")) part(f, "'" + s + "'");
+            // On the longest days the least important part makes room.
+            CharSequence line = android.text.format.DateFormat.format(new SpannableStringBuilder(f).append("     " + china + "23:59"), new Date());
+            if (android.text.Layout.getDesiredWidth(line, clockBox.getPaint()) > px(1740)) f.delete(feels, rest); // as wide as the dock
+        } catch (JSONException e) {
+            // Nothing read yet.
         }
-        f.append("    H:mm");
+        part(f, china + "H:mm");
         clockBox.setFormat12Hour(f);
         clockBox.setFormat24Hour(f);
     }
@@ -575,18 +673,19 @@ public class HomeActivity extends Activity {
     private void weather() {
         ui.removeCallbacks(weather);
         tell();
+        Calendar day = Calendar.getInstance();
+        long midnight = 86_401_000 - (day.get(Calendar.HOUR_OF_DAY) * 3600 + day.get(Calendar.MINUTE) * 60 + day.get(Calendar.SECOND)) * 1000L;
         String city = city();
-        if (city == null) return;
-        long wait = prefs.getLong("skyAt", 0) + 30 * 60_000 - System.currentTimeMillis();
-        if (wait > 0 && wait <= 30 * 60_000) { ui.postDelayed(weather, wait); return; }
+        if (city == null) { ui.postDelayed(weather, midnight); return; } // for the Chinese date
+        long wait = !prefs.contains("outside") ? 0 : prefs.getLong("skyAt", 0) + 30 * 60_000 - System.currentTimeMillis();
+        if (wait > 0 && wait <= 30 * 60_000) { ui.postDelayed(weather, Math.min(wait, midnight)); return; }
         ui.postDelayed(weather, 5 * 60_000); // if this attempt fails
         io.execute(() -> {
             try {
-                int[] w = Weather.now(city);
-                String sky = w[0] + " " + w[1] + " " + w[2] + " " + w[3] + " " + w[4];
+                String now = Weather.now(city).toString();
                 ui.post(() -> {
                     if (!city.equals(city())) return;
-                    prefs.edit().putString("sky", sky).putLong("skyAt", System.currentTimeMillis()).apply();
+                    prefs.edit().remove("sky").putString("outside", now).putLong("skyAt", System.currentTimeMillis()).apply();
                     tell();
                 });
             } catch (Exception e) {
